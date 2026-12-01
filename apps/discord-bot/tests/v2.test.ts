@@ -40,7 +40,7 @@ describe("v2 independent Notion facts", () => {
 describe("v2 exchange identity", () => {
   it("offers all exchanges and reads select values from modal submissions", () => {
     const output = JSON.stringify(modal(true));
-    for (const key of ["mexc", "bitget", "okx"]) expect(output).toContain(key);
+    for (const key of ["mexc", "bitget", "okx", "ourbit"]) expect(output).toContain(key);
     expect(field([{ type: 18, component: { type: 3, custom_id: "exchange", values: ["okx"] } }], "exchange")).toBe("okx");
   });
   it("matches exchange+UID+normalized Email and rejects duplicates within that exchange", async () => {
@@ -66,6 +66,15 @@ describe("v2 exchange identity", () => {
     expect(evaluateMember(paid, now, null, {}, "trial", true)).toMatchObject({ tier: "paid" });
     expect(evaluateMember({ ...paid, dueAt: new Date(now).toISOString() }, now, null, {}, "trial", true)).toMatchObject({ tier: "explorer" });
     Object.assign(page.properties, { "Exchange Name": { type: "select", select: { name: "否" } } });
+    expect(await client.findMember(member.exchangeId, member.email, "other")).toBeNull();
+  });
+  it("reads paid Ourbit records as their own exchange identity", async () => {
+    const page = notionPage();
+    Object.assign(page.properties, { "Exchange Name": { type: "select", select: { name: "Ourbit" } } });
+    const client = new NotionClient(v2, async () => Response.json({ results: [page], has_more: false }));
+    expect(await client.findMember(member.exchangeId, member.email, "ourbit")).toMatchObject({
+      pageId: member.pageId, exchange: "ourbit",
+    });
     expect(await client.findMember(member.exchangeId, member.email, "other")).toBeNull();
   });
   it("reads exact successful volume facts and includes them in projected queries", async () => {
@@ -198,12 +207,31 @@ it("rejects a duplicated exchange+UID even when only one duplicate has the submi
   expect(await new NotionClient(v2, async () => Response.json({ results: pages, has_more: false })).findMember(member.exchangeId, member.email, "mexc")).toBeNull();
 });
 
-it.each(["bitget", "okx"] as const)("interactively verifies %s using exchange-bound HMAC without changing shared facts", async exchange => {
+it.each(["bitget", "okx", "ourbit"] as const)("interactively verifies %s using exchange-bound HMAC without changing shared facts", async exchange => {
   const f = fixture(); f.change({ exchange, status: "free" });
   const reply = await new GateEngine(f.operations, f.services, v2, () => now).verify(userId, member.exchangeId, " MEMBER@EXAMPLE.COM ", exchange);
   expect(reply.content).toContain("探索者");
   expect(f.members.get(member.pageId)).toMatchObject({ exchange, status: "free", paidAt: null, dueAt: member.dueAt,
     credentialHash: await digest(config.authSecret, JSON.stringify(["discord-member-v2", userId, exchange, member.exchangeId, member.email])) });
+});
+
+it.each([true, false])("requires an authentic page proof to migrate an Ourbit binding from 'other' (%s)", async validProof => {
+  const f = fixture();
+  f.change({ exchange: "ourbit", status: "active_paid", paidAt: "2026-09-01" });
+  const hash = await digest(config.authSecret, JSON.stringify(["discord-member-v2", userId, "other", member.exchangeId, member.email]));
+  const before = f.members.get(member.pageId)!;
+  const verifiedAt = now - 1000;
+  f.change({ discordId: userId, credentialHash: hash, verifiedAt,
+    tierProof: validProof ? await tierProof(config.authSecret, before, userId, hash, "paid") : null });
+  await new GateEngine(f.operations, f.services, v2, () => now).syncBatch("");
+  if (validProof) {
+    expect(f.members.get(member.pageId)).toMatchObject({ exchange: "ourbit", verifiedAt,
+      credentialHash: await digest(config.authSecret, JSON.stringify(["discord-member-v2", userId, "ourbit", member.exchangeId, member.email])) });
+    expect(f.services.applyRoles).toHaveBeenCalledWith(userId, { state: "allow", tier: "paid", dueAt: before.dueAt });
+  } else {
+    expect(f.services.writeBinding).not.toHaveBeenCalled();
+    expect(f.services.applyRoles).toHaveBeenCalledWith(userId, { state: "allow", tier: "explorer", dueAt: null });
+  }
 });
 
 it("rejects malformed or non-progressing guild pagination before any writes", async () => {

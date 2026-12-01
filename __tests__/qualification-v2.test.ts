@@ -48,8 +48,8 @@ it("qualifies admission from cumulative evidence and independent 200k volume", a
     expect.not.objectContaining({ discordRole: expect.anything() }),
   );
 });
-it("stores the MEXC reported total and upgrades without inventing category amounts", async () => {
-  const d = dependencies({ exchangeName: "MEXC", admissionVerifiedAt: "2026-01-01" });
+it.each(["MEXC", "Ourbit"])("stores the %s reported total and upgrades without inventing category amounts", async (exchangeName) => {
+  const d = dependencies({ exchangeName, admissionVerifiedAt: "2026-01-01" });
   d.client.volume.mockResolvedValue({ spot: null, futures: null, reportedTotal: "200000" });
   await expect(checkQualifications("p", d as any, now)).resolves.toMatchObject({
     status: "active_volume", volumeQualified: true, volumeTotal30d: 200000,

@@ -10,6 +10,8 @@ import {
   amountAtLeast,
   exchangeLabel,
   normalizeExchange,
+  referralEnabled,
+  referralExchanges,
   sumAmounts,
   type Exchange,
 } from "@/lib/membership-v2";
@@ -33,6 +35,7 @@ import {
   REBIND_START_CALLBACK,
   escapeHtml,
   referralLinksButton,
+  referralExchangeNames,
   UID_LOCATION_HINT,
 } from "@/lib/bot/v2-messages";
 
@@ -43,12 +46,11 @@ import {
  */
 
 const REBIND_EXCHANGE_PREFIX = "rebind:exchange:";
-const EXCHANGES = ["mexc", "bitget", "okx"] as const;
 
-export const REBIND_RULES_MESSAGE = [
+const rebindRulesMessage = () => [
   "🔄 <b>更換綁定交易所</b>",
   "想改用其他交易所累積交易量，可以在這裡換綁。請先確認：",
-  "1. 新帳號必須透過我們的推薦連結註冊（MEXC／Bitget／OKX）。還沒註冊請點下方「查看交易所推薦註冊連結」；註冊好後回到這裡換綁，<b>不用重新填報名表</b>。",
+  `1. 新帳號必須透過我們的推薦連結註冊（${referralExchangeNames()}）。還沒註冊請點下方「查看交易所推薦註冊連結」。註冊好後回到這裡換綁，<b>不用重新填報名表</b>。`,
   "2. 新帳號的歷史累積入金需達 100 USDT。",
   "3. 交易量只計算目前綁定的帳號，新舊帳號不會合併計算。",
   "4. 付費期限會保留，換綁不需要重新付費。",
@@ -58,7 +60,7 @@ export const REBIND_RULES_MESSAGE = [
   "請選擇新帳號的交易所：",
 ].join("\n");
 
-const PROMPT_PATTERN = /更換綁定：請回覆新的 (MEXC|Bitget|OKX) UID/;
+const PROMPT_PATTERN = /更換綁定：請回覆新的 (\S+) UID/;
 
 export function rebindPrompt(exchange: Exchange) {
   return [
@@ -96,8 +98,8 @@ export async function handleRebindCallback(
   }
   if (query.data === REBIND_START_CALLBACK) {
     await answerCallbackQuery(query.id);
-    await sendMessage(query.from.id, REBIND_RULES_MESSAGE, [
-      EXCHANGES.map((key) => ({
+    await sendMessage(query.from.id, rebindRulesMessage(), [
+      referralExchanges().map((key) => ({
         text: exchangeLabel(key),
         callback_data: `${REBIND_EXCHANGE_PREFIX}${key}`,
       })),
@@ -108,7 +110,7 @@ export async function handleRebindCallback(
   const exchange = normalizeExchange(
     query.data?.replace(REBIND_EXCHANGE_PREFIX, "") || "",
   );
-  if (!exchange) {
+  if (!exchange || !referralEnabled(exchange)) {
     await answerCallbackQuery(query.id, "請重新選擇交易所", true);
     return;
   }

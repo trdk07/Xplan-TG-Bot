@@ -1,6 +1,6 @@
 import type { Member } from "@/lib/notion";
 import type { InlineKeyboardButton } from "@/lib/telegram";
-import { exchangeLabel, normalizeExchange } from "@/lib/membership-v2";
+import { exchangeLabel, normalizeExchange, referralExchanges } from "@/lib/membership-v2";
 
 /** Guided V2 onboarding copy. Messages are sent with Telegram parse_mode=HTML. */
 
@@ -8,6 +8,10 @@ export const RULES_ACK_CALLBACK = "onboarding:rules_ack";
 
 export const DEFAULT_APPLICATION_FORM_URL =
   "https://x-plan-sage.vercel.app/apply";
+
+export function referralExchangeNames(): string {
+  return referralExchanges().map(exchangeLabel).join("／");
+}
 
 /** The website apply page also explains how to register with each exchange. */
 export function applicationFormUrl() {
@@ -51,8 +55,8 @@ export function directPayWelcomeMessage(member: Member) {
   return [
     "👋 <b>歡迎來到 Xplan！</b>",
     name && name !== "否"
-      ? `你報名的交易所是 ${escapeHtml(name)}，不在可自動審核的 MEXC／Bitget／OKX 之內，所以加入方式是<b>付費訂閱</b>。`
-      : "你的報名資料沒有可自動審核的交易所（MEXC／Bitget／OKX），所以加入方式是<b>付費訂閱</b>。",
+      ? `你報名的交易所是 ${escapeHtml(name)}，可使用<b>付費訂閱</b>加入。`
+      : "你可以使用<b>付費訂閱</b>加入。",
     "",
     "💳 <b>付費加入怎麼走</b>",
     "1. 點下方「不註冊，直接付費加入」，查看方案和付款方式。",
@@ -61,7 +65,7 @@ export function directPayWelcomeMessage(member: Member) {
     "不需要推薦註冊，也沒有入金門檻。付費到期後 Telegram 群組仍會保留，Discord 會回到免費的「探索者」。",
     "",
     "🆓 <b>想改走免費入群？</b>",
-    "用我們的推薦連結註冊 MEXC／Bitget／OKX、歷史累積入金滿 100 USDT，再點「更換綁定交易所」填新帳號的 UID。",
+    `用我們的推薦連結註冊 ${referralExchangeNames()}、歷史累積入金滿 100 USDT，再點「更換綁定交易所」填新帳號的 UID。`,
   ].join("\n");
 }
 
@@ -69,11 +73,13 @@ export function directPayWelcomeKeyboard(): InlineKeyboardButton[][] {
   return [directPayButton(), referralLinksButton(), rebindButton()];
 }
 
-export const UNSUPPORTED_EXCHANGE_MESSAGE = [
-  "你的報名資料不是 MEXC、Bitget 或 OKX 的帳號，沒辦法自動審核免費入群。你可以：",
-  "1. <b>直接付費加入</b>：點「不註冊，直接付費加入」，付款確認後就能入群。",
-  "2. <b>改走免費入群</b>：用我們的推薦連結註冊 MEXC／Bitget／OKX，再點「更換綁定交易所」填新帳號的 UID。",
-].join("\n");
+export function unsupportedExchangeMessage(): string {
+  return [
+    "你報名的交易所目前無法自動審核免費入群。",
+    "1. <b>直接付費加入</b>。點「不註冊，直接付費加入」，付款確認後就能入群。",
+    `2. <b>改走免費入群</b>。用我們的推薦連結註冊 ${referralExchangeNames()}，再點「更換綁定交易所」填新帳號的 UID。`,
+  ].join("\n");
+}
 
 export const REBIND_START_CALLBACK = "rebind:start";
 
@@ -92,12 +98,12 @@ export function escapeHtml(value: string) {
     .replace(/>/g, "&gt;");
 }
 
-export const V2_WELCOME_RULES = [
+export const v2WelcomeRules = () => [
   "👋 <b>歡迎來到 Xplan！</b>",
   "這裡是入群審核，大約 3 分鐘就能完成。開始前請先看完以下規則：",
   "",
   "📌 <b>入群規則</b>",
-  "1. 需使用我們的推薦連結註冊 MEXC、Bitget 或 OKX。",
+  `1. 需使用我們的推薦連結註冊 ${referralExchangeNames()}。`,
   `　${REGISTRATION_GUIDE_NOTE}`,
   "2. 該帳號的歷史累積入金需達 100 USDT（站內入金也算）。",
   "3. <b>審核通過後，資金提領或轉走都不影響資格</b>，不需要一直放在交易所。",
@@ -131,7 +137,7 @@ export const EXCHANGE_SELECTION_MESSAGE = [
 
 export function exchangeSelectionKeyboard(): InlineKeyboardButton[][] {
   return [
-    (["mexc", "bitget", "okx"] as const).map((key) => ({
+    referralExchanges().map((key) => ({
       text: exchangeLabel(key),
       callback_data: `exchange:confirm:${key}`,
     })),

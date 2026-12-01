@@ -219,11 +219,16 @@ export class GateEngine {
       if (!unique || pageKey(unique.pageId) !== pageKey(member.pageId)) return this.block(discordId, member);
     }
     if (!sameDigest(member.credentialHash, expectedHash)) {
-      // v1 did not bind an exchange. Only its MEXC compatibility identity can migrate;
-      // a changed exchange or missing/forged old proof requires interactive verification.
-      const legacy = this.config.membershipPolicyV2Enabled && member.exchange === "mexc"
+      // Migrate a signed v1 MEXC binding or an Ourbit binding saved under "other".
+      // The unique current member and its prior signed page proof must both agree.
+      const legacyHash = member.exchange === "mexc"
+        ? await this.credentialHash(discordId, member.exchangeId, member.email, member.exchange, true)
+        : member.exchange === "ourbit"
+          ? await this.credentialHash(discordId, member.exchangeId, member.email, "other")
+          : null;
+      const legacy = this.config.membershipPolicyV2Enabled && legacyHash !== null
         && member.verifiedAt !== null && Number.isFinite(member.verifiedAt) && member.verifiedAt > 0 && member.verifiedAt <= this.now()
-        && sameDigest(member.credentialHash, await this.credentialHash(discordId, member.exchangeId, member.email, member.exchange, true))
+        && sameDigest(member.credentialHash, legacyHash)
         && await previousBinding(this.config.authSecret, member);
       if (!legacy) return this.block(discordId, member);
       const decision = await this.decision(member);

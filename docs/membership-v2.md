@@ -18,7 +18,7 @@ TG 查推薦關係、歷史入金及交易量，Notion 保存會員事實，Disc
 
 Paid At是人工付款核准時間；Review Due At只作付費截止。Subscription Months是最近一次購買月數，不能用它倒推所有歷史有效期限。有效期內提前續費從原截止日延長，過期從核准時間起算。
 
-會員識別採canonical `mexc|bitget|okx`＋字串UID，Email再配對。新Notion交易所名稱為MEXC/Bitget/OKX；保留舊Mexc（抹茶）別名。不能以Number解析交易所UID。帳號換綁保留付費及Discord稽核資料，但清除入金／交易量／邀請證據，DC須重新驗證。
+會員以交易所和字串 UID 識別，Discord 再配對 Email。Notion 交易所名稱使用 MEXC、Bitget、OKX、Ourbit，讀取時支援舊 MEXC 別名。換綁帳號時須重查入金與交易量，也須重新驗證 Discord。
 
 ## D1與並行操作
 
@@ -39,11 +39,12 @@ Paid At是人工付款核准時間；Review Due At只作付費截止。Subscript
 - MEXC_API_ACCESS_KEY / MEXC_API_SECRET_KEY（沿用現有名稱）。
 - OKX_API_KEY / OKX_API_SECRET_KEY / OKX_API_PASSPHRASE。
 - BITGET_API_KEY / BITGET_API_SECRET_KEY / BITGET_API_PASSPHRASE。
+- OURBIT_API_KEY / OURBIT_API_SECRET_KEY。
 - DISCORD_INVITE_URL：有效的Discord伺服器邀請連結。
-- 每家`MEXC|OKX|BITGET_ADMISSION_ENABLED=true`才開啟該家入群查核。
-- 每家`*_VOLUME_ENABLED=true`且`*_VOLUME_UNIT_VERIFIED=true`、`*_VOLUME_COVERAGE_VERIFIED=true`、`*_VOLUME_WINDOW_VERIFIED=true`才允許交易量更新；全部預設關閉。
+- 使用各家 `*_ADMISSION_ENABLED=true` 開啟入群查核。
+- 交易量須開啟 `*_VOLUME_ENABLED`，並啟用 `*_VOLUME_UNIT_VERIFIED` 與 `*_VOLUME_WINDOW_VERIFIED`。使用交易所回報的總額時，另設定 `*_VOLUME_USE_REPORTED_TOTALS=true`。
 
-**MEXC完整現貨＋合約交易量尚無已確認來源，這次不呼叫真實MEXC測試。適配器會明確回報無完整來源，即使誤開旗標也不使用佣金明細來授權。**
+MEXC 和 Ourbit 使用各自官方代理推薦接口的 `tradingAmount`。後台顯示其 USDT 回報總額。Ourbit 開啟前先從 TG Worker 讀到有效的推薦、入金和分期統計，並確認完整日的區間。官網填入正式 `OURBIT_SIGNUP_URL` 後顯示其免費報名選項。
 
 Bitget正式啟用前仍須確認USDT換算、完整產品範圍；OKX須補非零樣本，確認自訂台北完整日及分類統計。不能用佣金成交額替代全量。Bitget只能補查最近90天入金，單次30天；部分歷史已證明100即可通過，不足則人工覆核；不明換算不猜算。
 

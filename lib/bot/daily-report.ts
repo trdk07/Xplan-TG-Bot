@@ -16,7 +16,7 @@ export type ReportResult = {
 type Issue = { title: string; fix: string; systemic?: boolean };
 
 /** Codes that mean the exchange API call itself failed, not this member. */
-const API_FAILURE = /^(upstream_http_\d{3}|upstream_rejected|upstream_unavailable|credentials_missing|operation_budget_exceeded)$/;
+const API_FAILURE = /^(upstream_http_\d{3}|upstream_rejected|upstream_unavailable|upstream_permission_denied|upstream_invalid_response|credentials_missing|operation_budget_exceeded)$/;
 
 function exchangeName(raw = "") {
   const exchange = normalizeExchange(raw);

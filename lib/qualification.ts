@@ -7,6 +7,7 @@ import {
   effectiveMembership,
   migrationPreview,
   normalizeExchange,
+  referralEnabled,
   sumAmounts,
   VOLUME_THRESHOLD_USDT,
   v2Statuses,
@@ -83,6 +84,7 @@ async function checkUnlocked(
   const exchange = normalizeExchange(member.exchangeName);
   if (!exchange || !member.exchangeUid)
     throw new Error("Account requires exchange/UID review");
+  if (!member.admissionVerifiedAt && !referralEnabled(exchange)) return member;
   const sameAccounts = (await deps.list()).filter(
     (other) =>
       normalizeExchange(other.exchangeName) === exchange &&

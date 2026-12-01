@@ -8,6 +8,7 @@ import { recheckQualifications } from "@/lib/qualification";
 import {
   currentPaidFacts,
   normalizeExchange,
+  referralEnabled,
   exchangeLabel,
 } from "@/lib/membership-v2";
 import {
@@ -32,9 +33,9 @@ import {
   JOIN_APPROVED_INTRO,
   UID_MISMATCH_MESSAGE,
   UNKNOWN_COMMAND_MESSAGE,
-  V2_WELCOME_RULES,
+  v2WelcomeRules,
   admissionPassedMessage,
-  UNSUPPORTED_EXCHANGE_MESSAGE,
+  unsupportedExchangeMessage,
   directPayButton,
   directPayWelcomeKeyboard,
   directPayWelcomeMessage,
@@ -148,7 +149,7 @@ export async function handleV2Start(
   }
   // An exchange we cannot verify can only join by paying: say so up front
   // instead of walking the member through the free-admission rules.
-  if (!normalizeExchange(member.exchangeName)) {
+  if (!referralEnabled(normalizeExchange(member.exchangeName))) {
     await sendMessage(
       message.chat.id,
       directPayWelcomeMessage(member),
@@ -156,7 +157,7 @@ export async function handleV2Start(
     );
     return;
   }
-  await sendMessage(message.chat.id, V2_WELCOME_RULES, rulesAckKeyboard());
+  await sendMessage(message.chat.id, v2WelcomeRules(), rulesAckKeyboard());
 }
 /** Second guided step: the member acknowledged the rules, so ask for the exchange. */
 export async function handleV2RulesAck(
@@ -185,10 +186,10 @@ export async function handleV2RulesAck(
     await createV2Invite(member, query.from.id, now);
     return;
   }
-  if (!normalizeExchange(member.exchangeName)) {
+  if (!referralEnabled(normalizeExchange(member.exchangeName))) {
     await refuse(
       query.from.id,
-      UNSUPPORTED_EXCHANGE_MESSAGE,
+      unsupportedExchangeMessage(),
       [directPayButton(), referralLinksButton(), rebindButton()],
     );
     return;
@@ -207,6 +208,11 @@ export async function handleV2Exchange(
   const expected = normalizeExchange(member.exchangeName);
   if (blocked(member)) {
     await answerCallbackQuery(query.id, "會員權益已停用，請聯絡助理。", true);
+    return;
+  }
+  if (expected && !referralEnabled(expected)) {
+    await answerCallbackQuery(query.id);
+    await sendMessage(query.from.id, directPayWelcomeMessage(member), directPayWelcomeKeyboard());
     return;
   }
   if (selected !== expected) {

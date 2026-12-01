@@ -43,7 +43,7 @@ export function describeVolumeProbe(
     lines: [
       `統計期間（${timeZone === "UTC" ? "UTC" : "台北時間"}）：${day(Date.parse(window.start), timeZone)} ～ ${day(Date.parse(window.end) - 1, timeZone)}`,
       ...(probe.spot === null
-        ? ["MEXC 提供成交總額，現貨與合約無分項資料。"]
+        ? [`成交額來源：${exchangeLabel(exchange)} 回報總額。`]
         : [`現貨：${money(probe.spot)}`, `合約：${money(probe.futures)}`]),
       ...(other !== "0" ? [`其他（鏈上／CFD／美股等）：${money(other)}`] : []),
       ...(probe.days.length

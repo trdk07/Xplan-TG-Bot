@@ -1,4 +1,5 @@
 import { pageKey } from "./config";
+import { exchangeKey } from "../../../lib/membership-v2";
 import type { Binding, Decision, Exchange, Member, Tier } from "./types";
 function date(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -48,10 +49,10 @@ function evaluateV2(member: Member, now: number): Decision {
 }
 export function normalizeExchange(input: string | null | undefined): Exchange | null {
   const value = input?.trim().toLowerCase();
-  if (value === "mexc" || value === "mexc（抹茶）") return "mexc";
-  if (value === "bitget" || value === "okx") return value;
   // "否" is the legacy form answer for "no exchange account", not an exchange.
-  return value && value !== "否" ? "other" : null;
+  if (!value || value === "否") return null;
+  if (value === "mexc（抹茶）") return "mexc";
+  return exchangeKey(value) ?? "other";
 }
 export function normalizeExchangeId(input: string): string { return input.trim().toLowerCase(); }
 export function normalizeEmail(input: string): string { return input.trim().toLowerCase(); }

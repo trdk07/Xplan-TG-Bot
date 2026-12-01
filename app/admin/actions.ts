@@ -52,6 +52,7 @@ import {
   effectiveMembership,
   exchangeLabel,
   normalizeExchange,
+  supportedExchanges,
   validPastDate,
   v2Enabled,
 } from "@/lib/membership-v2";
@@ -718,7 +719,7 @@ export async function resetBoundAccountAction(
     await withQualificationLock(pageId, async (guard) => {
       const member = await readV2Member(pageId);
       const exchange = z
-        .enum(["mexc", "bitget", "okx"])
+        .enum(supportedExchanges)
         .parse(formData.get("exchange"));
       const uid = formData.get("exchangeUid");
       if (typeof uid !== "string" || !/^\d{1,32}$/.test(uid.trim()))
@@ -865,7 +866,7 @@ export async function probeVolumeAction(
     const exchange = normalizeExchange(member.exchangeName);
     const uid = member.exchangeUid.trim();
     if (!exchange || !uid)
-      return fail("這位會員綁定的不是 MEXC／Bitget／OKX，或缺少 UID，無法查詢交易量。");
+      return fail("請確認會員綁定支援的交易所及 UID，再查詢交易量。");
     const now = new Date();
     const window = completedVolumeWindow(now, exchange);
     try {
@@ -902,7 +903,7 @@ export async function diagnoseAdmissionAction(
     const exchange = normalizeExchange(member.exchangeName);
     const uid = member.exchangeUid.trim();
     if (!exchange || !uid)
-      return fail("這位會員綁定的不是 MEXC／Bitget／OKX，或缺少 UID，無法查詢。");
+      return fail("請確認會員綁定支援的交易所及 UID，再查詢入群資格。");
     try {
       const lines = await new ExchangeClient(
         process.env,

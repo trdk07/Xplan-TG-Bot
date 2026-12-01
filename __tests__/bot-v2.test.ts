@@ -111,6 +111,23 @@ it("does not query an account different from the registration record", async () 
   expect(mocks.recheck).not.toHaveBeenCalled();
 });
 
+it.each([false, true])("offers Ourbit referral onboarding only with its admission switch (%s)", async (enabled) => {
+  vi.stubEnv("OURBIT_ADMISSION_ENABLED", String(enabled));
+  const ourbit = { ...member, exchangeName: "Ourbit", admissionVerifiedAt: null, inviteLink: null };
+  await handleV2Start(ourbit, { chat: { id: 123 } } as any, now);
+  const [, text, keyboard] = mocks.send.mock.calls[0];
+  if (enabled) {
+    expect(text).toContain("Ourbit");
+    expect(keyboard[0][0].callback_data).toBe(RULES_ACK_CALLBACK);
+    await handleV2RulesAck({ id: "q", from: { id: 123 } } as any, ourbit, now);
+    expect(mocks.send.mock.calls.at(-1)![2][0]).toContainEqual({
+      text: "Ourbit", callback_data: "exchange:confirm:ourbit",
+    });
+  } else {
+    expect(keyboard[0][0].callback_data).toBe("payment:upgrade");
+  }
+});
+
 it("shows the admission rules before asking for an exchange", async () => {
   await handleV2Start(
     { ...member, admissionVerifiedAt: null, inviteLink: null },
@@ -286,7 +303,7 @@ it("tells other-exchange members which option to pick on Discord", () => {
 it("offers payment or rebind when free verification is impossible for the exchange", async () => {
   await handleV2RulesAck({ id: "q", from: { id: 123 } } as any, bybit, now);
   const [, text, keyboard] = mocks.send.mock.calls.at(-1)!;
-  expect(text).toContain("不是 MEXC、Bitget 或 OKX");
+  expect(text).toContain("目前無法自動審核免費入群");
   expect(keyboard.map((row: any) => row[0].text)).toEqual([
     "不註冊，直接付費加入",
     "查看交易所推薦註冊連結",
