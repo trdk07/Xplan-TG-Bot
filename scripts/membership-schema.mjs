@@ -46,7 +46,7 @@ export function additiveSchema(existing) {
     "VIP",
     "suspended",
   ]);
-  select("Exchange Name", ["MEXC", "Bitget", "OKX"]);
+  select("Exchange Name", ["MEXC", "Bitget", "OKX", "Ourbit"]);
   for (const [name, type] of Object.entries(fields)) {
     if (existing[name] && existing[name].type !== type)
       throw Error(`${name} must be ${type}`);

@@ -34,9 +34,10 @@ export class ExchangeCheckError extends Error {}
 type Row = Record<string, any>;
 // OKX documents a server error for invitee-list limits of 99 or greater.
 const OKX_UID_PAGE_SIZE = "10";
-const MEXC_REFERRAL_PATH = "/api/v3/rebate/affiliate/referral";
-const MEXC_DEPOSIT_WINDOW_LIMIT = 12;
+const AFFILIATE_REFERRAL_PATH = "/api/v3/rebate/affiliate/referral";
+const AFFILIATE_DEPOSIT_WINDOW_LIMIT = 12;
 const DAY = 86400000;
+type ReferralExchange = "mexc" | "ourbit";
 // Only deposit history may retain already-scoped pages after a later read fails.
 class PartialDepositHistory extends ExchangeCheckError {
   constructor(readonly rows: Row[]) {
@@ -106,12 +107,13 @@ export class ExchangeClient {
     tolerateRejection = false,
   ): Promise<Row> {
     const prefix = exchange.toUpperCase();
+    const usesQuerySignature = exchange === "mexc" || exchange === "ourbit";
     const key =
       this.env[`${prefix}_API_KEY`] ||
       (exchange === "mexc" ? this.env.MEXC_API_ACCESS_KEY : undefined);
     const secret = this.env[`${prefix}_API_SECRET_KEY`];
     const passphrase = this.env[`${prefix}_API_PASSPHRASE`];
-    if (!key || !secret || (exchange !== "mexc" && !passphrase))
+    if (!key || !secret || (!usesQuerySignature && !passphrase))
       throw new ExchangeCheckError("credentials_missing");
     const relay = exchange === "bitget" ? this.bitgetRelay() : undefined;
     const method = exchange === "bitget" ? "POST" : "GET";
@@ -120,6 +122,7 @@ export class ExchangeClient {
       mexc: "https://api.mexc.com",
       bitget: relay?.origin ?? "https://api.bitget.com",
       okx: "https://www.okx.com",
+      ourbit: "https://api.ourbit.com",
     }[exchange];
     // Calling this.fetcher(...) would bind the Workers global fetch to the client.
     const fetcher = this.fetcher;
@@ -134,14 +137,14 @@ export class ExchangeClient {
           ? ""
           : new URLSearchParams({
               ...values,
-              ...(exchange === "mexc" ? { timestamp: String(Date.now()) } : {}),
+              ...(usesQuerySignature ? { timestamp: String(Date.now()) } : {}),
             }).toString();
       const timestamp =
         exchange === "okx" ? new Date().toISOString() : String(Date.now());
-      if (exchange === "mexc") {
+      if (usesQuerySignature) {
         query += "&signature=" + (await sign(secret, query, true));
-        headers["X-MEXC-APIKEY"] = key;
-        if (this.env.MEXC_AFFILIATE_MEMBER_INFO)
+        headers[`X-${prefix}-APIKEY`] = key;
+        if (exchange === "mexc" && this.env.MEXC_AFFILIATE_MEMBER_INFO)
           headers.memberInfo = this.env.MEXC_AFFILIATE_MEMBER_INFO;
       } else {
         const tag = exchange === "okx" ? "OK-ACCESS-" : "ACCESS-";
@@ -167,7 +170,9 @@ export class ExchangeClient {
           redirect: "manual",
         },
       );
-      const result = response.ok ? ((await response.json()) as Row) : null;
+      const result = (exchange === "ourbit"
+        ? await response.json().catch(() => null)
+        : response.ok ? await response.json() : null) as Row | null;
       this.remaining(deadline);
       const isRetryable =
         response.status === 429 ||
@@ -184,14 +189,18 @@ export class ExchangeClient {
         await new Promise((resolve) => setTimeout(resolve, delay));
         continue;
       }
+      if (exchange === "ourbit" && String(result?.code) === "700007")
+        throw new ExchangeCheckError("upstream_permission_denied");
       if (!response.ok)
         throw new ExchangeCheckError(`upstream_http_${response.status}`);
+      if (exchange === "ourbit" && (!result || typeof result !== "object" || Array.isArray(result)))
+        throw new ExchangeCheckError("upstream_invalid_response");
       if (tolerateRejection && result) return result;
       // MEXC returns this business code for a UID missing from the affiliate
       // roster, even when the same credentials can read other referrals.
       if (
         exchange === "mexc" &&
-        path === MEXC_REFERRAL_PATH &&
+        path === AFFILIATE_REFERRAL_PATH &&
         values.uid &&
         String(result?.code) === "1035"
       )
@@ -245,15 +254,16 @@ export class ExchangeClient {
       throw error;
     }
   }
-  private async mexcReferral(
+  private async affiliateReferral(
+    exchange: ReferralExchange,
     uid: string,
     deadline: number,
     start: number,
     end: number,
   ): Promise<Row | undefined> {
     const result = await this.request(
-      "mexc",
-      MEXC_REFERRAL_PATH,
+      exchange,
+      AFFILIATE_REFERRAL_PATH,
       { uid, page: "1", pageSize: "10", startTime: String(start), endTime: String(end - 1) },
       deadline,
     );
@@ -268,17 +278,17 @@ export class ExchangeClient {
     if (rows.length > 1) throw new ExchangeCheckError("ambiguous_account");
     return rows[0];
   }
-  private async mexcAdmission(uid: string, deadline: number): Promise<AdmissionEvidence> {
-    const today = Date.parse(completedVolumeWindow(this.now, "mexc").end);
+  private async affiliateAdmission(exchange: ReferralExchange, uid: string, deadline: number): Promise<AdmissionEvidence> {
+    const today = Date.parse(completedVolumeWindow(this.now, exchange).end);
     let start = today - 29 * DAY;
-    const latest = await this.mexcReferral(uid, deadline, start, this.now.getTime() + 1);
+    const latest = await this.affiliateReferral(exchange, uid, deadline, start, this.now.getTime() + 1);
     if (!latest) return { referral: false, cumulative: "0", complete: false, events: [] };
 
     let cumulative = sumAmounts([String(latest.depositAmount)]);
     const registration = Number(latest.registerTime ?? latest.inviteTime);
     for (
       let window = 1;
-      window < MEXC_DEPOSIT_WINDOW_LIMIT &&
+      window < AFFILIATE_DEPOSIT_WINDOW_LIMIT &&
       !(registration > 0 && registration >= start && registration <= this.now.getTime()) &&
       !amountAtLeast(cumulative, MINIMUM_DEPOSIT_USDT);
       window++
@@ -286,7 +296,7 @@ export class ExchangeClient {
       const end = start;
       start -= 30 * DAY;
       try {
-        const older = await this.mexcReferral(uid, deadline, start, end);
+        const older = await this.affiliateReferral(exchange, uid, deadline, start, end);
         if (!older) break;
         cumulative = sumAmounts([cumulative, String(older.depositAmount)]);
       } catch {
@@ -304,7 +314,9 @@ export class ExchangeClient {
   async diagnoseAdmission(exchange: Exchange, uid: string): Promise<string[]> {
     if (!/^\d{1,32}$/.test(uid)) throw new ExchangeCheckError("invalid_uid");
     if (exchange !== "okx") {
-      const evidence = await this.admission(exchange, uid);
+      const evidence = exchange === "ourbit"
+        ? await this.affiliateAdmission(exchange, uid, Date.now() + 120000)
+        : await this.admission(exchange, uid);
       return [
         `推薦關係：${evidence.referral === null ? "無法判定" : evidence.referral ? "是" : "否"}`,
         `累積入金：${evidence.cumulative} USDT`,
@@ -350,7 +362,8 @@ export class ExchangeClient {
     const deadline = Date.now() + 120000;
     this.require(exchange, "ADMISSION");
     if (!/^\d{1,32}$/.test(uid)) throw new ExchangeCheckError("invalid_uid");
-    if (exchange === "mexc") return this.mexcAdmission(uid, deadline);
+    if (exchange === "mexc" || exchange === "ourbit")
+      return this.affiliateAdmission(exchange, uid, deadline);
     if (exchange === "okx") {
       // Detail does not always echo the UID: prove its unique affiliate scope first.
       const listed = await this.request(
@@ -494,10 +507,10 @@ export class ExchangeClient {
       throw new ExchangeCheckError("invalid_window");
     if (exchange === "okx" && start % DAY !== 0)
       throw new ExchangeCheckError("invalid_window");
-    if (exchange === "mexc") {
+    if (exchange === "mexc" || exchange === "ourbit") {
       if ((start + 8 * 3600000) % DAY !== 0)
         throw new ExchangeCheckError("invalid_window");
-      const row = await this.mexcReferral(uid, deadline, start, end);
+      const row = await this.affiliateReferral(exchange, uid, deadline, start, end);
       if (!row) throw new ExchangeCheckError("incomplete_volume_window");
       // tradingAmount is the affiliate API's USDT total for this UID and period.
       // The API does not return a reliable spot/futures breakdown here.

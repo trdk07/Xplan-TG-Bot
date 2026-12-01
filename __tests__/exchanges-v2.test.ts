@@ -160,6 +160,74 @@ const mexcEnv = {
 const mexcReferralResponse = (resultList: Record<string, unknown>[], totalCount = resultList.length) =>
   Response.json({ success: true, code: 0, data: { totalCount, currentPage: 1, totalPage: 1, resultList } });
 
+const ourbitEnv = {
+  OURBIT_API_KEY: "test-ourbit-key",
+  OURBIT_API_SECRET_KEY: "test-ourbit-secret",
+  OURBIT_ADMISSION_ENABLED: "true",
+  OURBIT_VOLUME_ENABLED: "true",
+  OURBIT_VOLUME_UNIT_VERIFIED: "true",
+  OURBIT_VOLUME_WINDOW_VERIFIED: "true",
+  OURBIT_VOLUME_USE_REPORTED_TOTALS: "true",
+};
+it("signs the turnover and deposit reads on the Ourbit affiliate endpoint for a single UID", async () => {
+  const ranges: { start: number; end: number }[] = [];
+  const window = completedVolumeWindow(now, "ourbit");
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    expect(url.origin + url.pathname).toBe("https://api.ourbit.com/api/v3/rebate/affiliate/referral");
+    expect(init?.method).toBe("GET");
+    expect(init?.redirect).toBe("manual");
+    expect(url.searchParams.get("uid")).toBe("00001234");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-OURBIT-APIKEY")).toBe(ourbitEnv.OURBIT_API_KEY);
+    expect(headers.has("X-MEXC-APIKEY")).toBe(false);
+    const signature = url.searchParams.get("signature");
+    url.searchParams.delete("signature");
+    expect(signature).toBe(createHmac("sha256", ourbitEnv.OURBIT_API_SECRET_KEY)
+      .update(url.searchParams.toString()).digest("hex"));
+    const start = Number(url.searchParams.get("startTime")), end = Number(url.searchParams.get("endTime"));
+    ranges.push({ start, end });
+    return mexcReferralResponse([{
+      uid: "00001234", tradingAmount: "200000.00", commission: "1",
+      depositAmount: ranges.length === 1 ? "40" : "60",
+      withdrawAmount: "1000", registerTime: now.getTime() - 65 * 86400000,
+    }]);
+  });
+  const client = new ExchangeClient(ourbitEnv, fetcher, now);
+  await expect(client.admission("ourbit", "00001234")).resolves.toMatchObject({
+    referral: true, cumulative: "100", complete: false,
+  });
+  expect(ranges).toHaveLength(2);
+  expect(ranges[0].end).toBe(now.getTime());
+  expect(ranges[1].end + 1).toBe(ranges[0].start);
+  await expect(client.volume("ourbit", "00001234", window)).resolves.toEqual({
+    spot: null, futures: null, reportedTotal: "200000",
+  });
+  expect(ranges[2]).toEqual({ start: Date.parse(window.start), end: Date.parse(window.end) - 1 });
+});
+
+it("requires Ourbit's own reported-total opt-in and does not trust another UID's response", async () => {
+  const window = completedVolumeWindow(now, "ourbit");
+  const fetcher = vi.fn(async () => mexcReferralResponse([{ uid: "999", tradingAmount: "950000" }]));
+  const disabled = { ...ourbitEnv, OURBIT_VOLUME_USE_REPORTED_TOTALS: "false", OURBIT_VOLUME_COVERAGE_VERIFIED: "true" };
+  await expect(new ExchangeClient(disabled, fetcher, now).volume("ourbit", "123", window))
+    .rejects.toThrow("volume_not_verified");
+  expect(fetcher).not.toHaveBeenCalled();
+  await expect(new ExchangeClient(ourbitEnv, fetcher, now).volume("ourbit", "123", window))
+    .rejects.toThrow("unexpected_account");
+});
+
+it.each([
+  [() => new Response(null, { status: 200 }), "upstream_invalid_response"],
+  [() => Response.json({ code: 700007 }, { status: 400 }), "upstream_permission_denied"],
+  [() => new Response("<html>Forbidden</html>", { status: 403 }), "upstream_http_403"],
+] as const)("holds Ourbit qualification on an empty or unauthorized reply (%#)", async (reply, error) => {
+  const fetcher = vi.fn(async () => reply());
+  const client = new ExchangeClient(ourbitEnv, fetcher, now);
+  await expect(client.admission("ourbit", "123")).rejects.toThrow(error);
+  await expect(client.volume("ourbit", "123", completedVolumeWindow(now, "ourbit"))).rejects.toThrow(error);
+});
+
 it.each([
   [1035, "mexc_referral_not_found"],
   [10072, "upstream_rejected"],

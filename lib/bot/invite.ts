@@ -13,7 +13,7 @@ import {
   unbanChatMember,
 } from "@/lib/telegram";
 import { teacherContactKeyboard } from "@/lib/bot/keyboards";
-import { applicationFormUrl, escapeHtml } from "@/lib/bot/v2-messages";
+import { applicationFormUrl, escapeHtml, referralExchangeNames } from "@/lib/bot/v2-messages";
 
 const INVITE_TTL_HOURS = 24;
 
@@ -44,7 +44,7 @@ export function unknownApplicantMessage(username: string) {
       "・表單上的 Telegram username 和目前這個帳號不一樣",
       "",
       "不管走哪一種方式，都要先填報名表，機器人才找得到你：",
-      "・<b>免費入群</b>：用我們的推薦連結註冊 MEXC／Bitget／OKX，歷史累積入金滿 100 USDT。",
+      `・<b>免費入群</b>：用我們的推薦連結註冊 ${referralExchangeNames()}，歷史累積入金滿 100 USDT。`,
       "・<b>付費加入</b>：不用重新註冊，填你自己的交易所和 UID，之後在這裡完成付款。",
       "",
       "請點下方「前往報名頁（註冊＋填表）」，選擇加入方式並送出，稍等一下，再回到這裡重新按 /start。",

@@ -1,4 +1,4 @@
-import { exchangeLabel, hasVolumePrerequisites, v2Enabled } from "@/lib/membership-v2";
+import { exchangeLabel, hasVolumePrerequisites, supportedExchanges, v2Enabled } from "@/lib/membership-v2";
 import { Settings } from "lucide-react";
 import type { getDisplayConfig } from "@/lib/config";
 
@@ -8,7 +8,7 @@ type Props = {
 };
 
 export function SettingsPanel({ config, missingConfig }: Props) {
-  const providers = (["mexc", "bitget", "okx"] as const).map(exchange => {
+  const providers = supportedExchanges.map(exchange => {
     const label = exchangeLabel(exchange);
     const prefix = exchange.toUpperCase();
     const admission = process.env[`${prefix}_ADMISSION_ENABLED`] === "true";

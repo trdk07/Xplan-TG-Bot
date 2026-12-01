@@ -1,5 +1,7 @@
+import type { Exchange as SupportedExchange } from "../../../lib/membership-v2";
+
 /** "other" is any exchange we cannot query; such members qualify by payment or special status only. */
-export type Exchange = "mexc" | "bitget" | "okx" | "other";
+export type Exchange = SupportedExchange | "other";
 export type Tier = "trial" | "paid" | "non_expiring" | "partner" | "explorer" | "volume";
 export interface Config {
   membershipPolicyV2Enabled?: boolean;

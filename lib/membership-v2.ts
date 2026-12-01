@@ -9,7 +9,13 @@ export const v2Statuses = [
   "suspended",
 ] as const;
 export type V2Status = (typeof v2Statuses)[number];
-export type Exchange = "mexc" | "bitget" | "okx";
+export const supportedExchanges = ["mexc", "bitget", "okx", "ourbit"] as const;
+export type Exchange = (typeof supportedExchanges)[number];
+export const exchangeLabel = (exchange: Exchange) =>
+  ({ mexc: "MEXC", bitget: "Bitget", okx: "OKX", ourbit: "Ourbit" })[exchange];
+export function exchangeKey(value: string): Exchange | null {
+  return supportedExchanges.find((exchange) => exchange === value) ?? null;
+}
 export const VOLUME_THRESHOLD_USDT = "200000";
 export const MINIMUM_DEPOSIT_USDT = "100";
 export const v2Enabled = () =>
@@ -18,10 +24,16 @@ export function normalizeExchange(input: string): Exchange | null {
   const value = input.trim().toLowerCase();
   if (["mexc", "mexc（抹茶）", "mexc(抹茶)", "抹茶"].includes(value))
     return "mexc";
-  return value === "bitget" || value === "okx" ? value : null;
+  return exchangeKey(value);
 }
-export const exchangeLabel = (exchange: Exchange) =>
-  ({ mexc: "MEXC", bitget: "Bitget", okx: "OKX" })[exchange];
+/** Ourbit accounts can already join by payment while referral access is being verified. */
+export function referralEnabled(exchange: Exchange | null): boolean {
+  return exchange !== null && (exchange !== "ourbit" || process.env.OURBIT_ADMISSION_ENABLED === "true");
+}
+
+export function referralExchanges(): Exchange[] {
+  return supportedExchanges.filter(referralEnabled);
+}
 function decimals(values: string[]) {
   if (
     values.some(
@@ -52,7 +64,7 @@ export function sumAmounts(values: string[]): string {
 }
 export function amountAtLeast(value: string, minimum: string): boolean {
   const { units } = decimals([value, minimum]);
-  return units[0] >= units[1];
+  return units[0]! >= units[1]!;
 }
 /** `other` is turnover the exchange reports beyond spot and futures (on-chain, CFD, stocks). */
 export function volumeMeetsThreshold(
@@ -68,7 +80,7 @@ export function volumeMeetsThreshold(
 /** total - parts as a decimal string, or null when the parts exceed the total. */
 export function amountRemainder(total: string, parts: string[]): string | null {
   const { scale, units } = decimals([total, ...parts]);
-  const rest = units[0] - units.slice(1).reduce((a, b) => a + b, 0n);
+  const rest = units[0]! - units.slice(1).reduce((a, b) => a + b, 0n);
   if (rest < 0n) return null;
   const text = rest.toString().padStart(scale + 1, "0");
   return scale
@@ -82,7 +94,7 @@ export function hasVolumePrerequisites(
 ): boolean {
   const key = `${exchange.toUpperCase()}_VOLUME_`;
   const reportedTotals = env[key + "USE_REPORTED_TOTALS"] === "true";
-  const fullCoverage = exchange !== "mexc" && env[key + "COVERAGE_VERIFIED"] === "true";
+  const fullCoverage = (exchange === "bitget" || exchange === "okx") && env[key + "COVERAGE_VERIFIED"] === "true";
   return env[key + "UNIT_VERIFIED"] === "true" &&
     env[key + "WINDOW_VERIFIED"] === "true" &&
     (reportedTotals || fullCoverage);
