@@ -65,7 +65,7 @@ it("reports an exchange API outage once instead of as 62 manual reviews", () => 
     ],
     now,
   )!;
-  expect(text).toContain("共檢查 64 人，需要你處理 1 人；另有 62 人受交易所 API 問題影響");
+  expect(text).toContain("共檢查 64 人，需要你處理 1 人；62 人受交易所 API 問題影響");
   expect(text).toContain("🔧【MEXC API 查詢失敗：交易所 API 回應錯誤（HTTP 400）】62 人");
   expect(text).toContain("@mexc0、@mexc1、@mexc2、@mexc3、@mexc4 等 62 人");
   expect(text).not.toContain("@mexc5、");
@@ -86,8 +86,38 @@ it("reports a missing MEXC referral separately from a credential failure", () =>
     { pageId: "c", label: "@api", exchange: "MEXC", action: "error",
       detail: "Admission verification requires operator review: upstream_rejected" },
   ], now)!;
-  expect(text).toContain("需要你處理 2 人；另有 1 人受交易所 API 問題影響");
-  expect(text).toContain("【MEXC 推薦資料待核對】2 人\n@referral、@volume");
-  expect(text).toContain("核對綁定的 UID");
+  expect(text).toContain("需要你處理 2 人；1 人受交易所 API 問題影響");
+  expect(text).toContain("【MEXC 回覆：這個 UID 不在你的推薦名單】2 人\n尚未入群，需要處理：@referral、@volume");
+  expect(text).toContain("更換綁定交易所");
   expect(text).toMatch(/🔧【MEXC API 查詢失敗：[^\n]+】1 人\n@api/);
+});
+it("separates members already in the group from those still waiting to join", () => {
+  const text = formatDailyReport([
+    { pageId: "a", label: "@in_group", exchange: "MEXC", joined: true, action: "error",
+      detail: "Admission verification requires operator review: mexc_referral_not_found" },
+    { pageId: "b", label: "@waiting", exchange: "MEXC", joined: false, action: "error",
+      detail: "Admission verification requires operator review: 歷史入金資料不足，須由營運人員覆核；未判定不合格。" },
+    { pageId: "c", label: "@deposit_in", exchange: "OKX", joined: true, action: "error",
+      detail: "Admission verification requires operator review: 歷史入金資料不足，須由營運人員覆核；未判定不合格。" },
+  ], now)!;
+  expect(text).toContain("需要你處理 1 人；另有 2 位已在群內的會員資料待核對（不影響現有資格）");
+  expect(text).toContain("【MEXC 回覆：這個 UID 不在你的推薦名單】1 人\n已在群內，可以不處理：@in_group");
+  expect(text).toContain("尚未入群，需要處理：@waiting\n已在群內，可以不處理：@deposit_in");
+  expect(text).toContain("歷史入金人工覆核");
+});
+it("flags duplicate applications even when nothing else is wrong", () => {
+  const text = formatDailyReport([
+    { pageId: "a", label: "@one", action: "qualification_checked" },
+    { pageId: "dup", action: "duplicate_applicant", duplicate: "同 Email：@one、@two" },
+  ], now)!;
+  expect(text).toContain("共檢查 1 人，需要你處理 1 人");
+  expect(text).toContain("🔁【疑似重複報名】1 組\n同 Email：@one、@two");
+});
+it("treats a Notion timeout as a passing glitch, not a task", () => {
+  const text = formatDailyReport([
+    { pageId: "a", label: "@slow", action: "error", detail: "Request to Notion API has timed out" },
+  ], now)!;
+  expect(text).toContain("需要你處理 0 人");
+  expect(text).toContain("⏱【Notion 暫時連線逾時】1 人：@slow");
+  expect(text).not.toContain("其他錯誤");
 });

@@ -9,11 +9,22 @@ export type ReportResult = {
   label?: string;
   exchange?: string;
   unverifiedDays?: number;
+  joined?: boolean;
+  duplicate?: string;
   action: string;
   detail?: string;
 };
 
-type Issue = { title: string; fix: string; systemic?: boolean };
+type Issue = {
+  title: string;
+  fix: string;
+  /** One root cause on the exchange side; not a per-member task. */
+  systemic?: boolean;
+  /** Passing glitch that the next run retries; nothing to do. */
+  transient?: boolean;
+  /** Only matters before the member joins; joined members keep their access. */
+  onlyBeforeJoining?: boolean;
+};
 
 /** Codes that mean the exchange API call itself failed, not this member. */
 const API_FAILURE = /^(upstream_http_\d{3}|upstream_rejected|upstream_unavailable|credentials_missing|operation_budget_exceeded)$/;
@@ -34,10 +45,23 @@ function detailCode(detail: string) {
 /** Plain-language reason and next step for a daily-job failure detail. */
 export function describeDailyIssue(detail = "", exchange = ""): Issue {
   const code = detailCode(detail);
+  if (/timed out|request_timeout/i.test(detail))
+    return {
+      transient: true,
+      title: "Notion 暫時連線逾時",
+      fix: "不用處理。這位會員今天沒有檢查到，明天的排程會自動再檢查一次。",
+    };
   if (code === "mexc_referral_not_found")
     return {
-      title: "MEXC 推薦資料待核對",
-      fix: "請核對綁定的 UID 是否在 Xplan 的 MEXC 推薦名單。會員可在 TG Bot 換綁，已確認的入群資格及最近一次成功的交易量結果會保留。",
+      onlyBeforeJoining: true,
+      title: "MEXC 回覆：這個 UID 不在你的推薦名單",
+      fix: "可能是 UID 填錯、不是用你的連結註冊，或已經不在你名下，系統分不出是哪一種。這只影響「能不能免費入群」和「能不能用交易量升級」。要處理的話，請會員在 TG Bot 按「更換綁定交易所」填正確的帳號，或走付費。",
+    };
+  if (code.startsWith("歷史入金資料不足"))
+    return {
+      onlyBeforeJoining: true,
+      title: "推薦關係已確認，但查不到滿 100 USDT 的入金紀錄",
+      fix: "交易所只查得到一段期間內的入金，較早的入金查不到，不代表沒入金。你確認過他入金的話，到後台會員頁用「歷史入金人工覆核」核准，他之後就能用交易量升級。",
     };
   if (API_FAILURE.test(code))
     return {
@@ -89,59 +113,85 @@ export function formatDailyReport(results: ReportResult[], now: Date) {
   const unverified = results
     .filter((result) => typeof result.unverifiedDays === "number")
     .sort((a, b) => b.unverifiedDays! - a.unverifiedDays!);
+  const duplicates = results.filter((result) => result.duplicate);
   // Report on its own only on the day someone crosses the threshold, so a
   // quiet system is not messaged every morning about the same old application.
   const newlyUnverified = unverified.some(
     (result) => result.unverifiedDays === UNVERIFIED_AFTER_DAYS,
   );
-  if (!errors.length && !newlyUnverified) return null;
-  const groups = new Map<string, { issue: Issue; members: string[] }>();
+  if (!errors.length && !newlyUnverified && !duplicates.length) return null;
+  type Group = { issue: Issue; todo: string[]; settled: string[] };
+  const groups = new Map<string, Group>();
   for (const error of errors) {
     const issue = describeDailyIssue(error.detail, error.exchange);
-    const group = groups.get(issue.title) ?? { issue, members: [] };
-    group.members.push(error.label || error.pageId);
+    const group = groups.get(issue.title) ?? { issue, todo: [], settled: [] };
+    // A member already in the group keeps their access whatever this check says.
+    (issue.onlyBeforeJoining && error.joined ? group.settled : group.todo).push(
+      error.label || error.pageId,
+    );
     groups.set(issue.title, group);
   }
   const all = [...groups.values()];
-  const personal = all.filter((group) => !group.issue.systemic);
-  const systemic = all.filter((group) => group.issue.systemic);
-  const count = (list: typeof all) =>
-    list.reduce((sum, group) => sum + group.members.length, 0);
+  const personal = all.filter((g) => !g.issue.systemic && !g.issue.transient);
+  const systemic = all.filter((g) => g.issue.systemic);
+  const transient = all.filter((g) => g.issue.transient);
+  const sum = (list: Group[], key: "todo" | "settled") =>
+    list.reduce((total, group) => total + group[key].length, 0);
+  const names = (list: string[], limit: number) =>
+    escapeHtml(
+      list.slice(0, limit).join("、") +
+        (list.length > limit ? ` 等 ${list.length} 人` : ""),
+    );
   const needsData = results.filter((result) => result.action === "needs_data");
+  const checked = results.filter(
+    (result) =>
+      !["unverified_applicant", "duplicate_applicant"].includes(result.action),
+  ).length;
+  const settled = sum(personal, "settled");
   return [
     `⚠️ <b>每日會員檢查（${formatDateTime(now.toISOString())}）</b>`,
-    `共檢查 ${results.filter((result) => result.action !== "unverified_applicant").length} 人，需要你處理 ${count(personal)} 人${
-      systemic.length ? `；另有 ${count(systemic)} 人受交易所 API 問題影響` : ""
+    `共檢查 ${checked} 人，需要你處理 ${sum(personal, "todo") + duplicates.length} 人${
+      settled ? `；另有 ${settled} 位已在群內的會員資料待核對（不影響現有資格）` : ""
+    }${
+      systemic.length ? `；${sum(systemic, "todo")} 人受交易所 API 問題影響` : ""
     }`,
-    ...personal.flatMap(({ issue, members }) => [
+    ...(duplicates.length
+      ? [
+          "",
+          `🔁【疑似重複報名】${duplicates.length} 組`,
+          ...duplicates.map((result) => escapeHtml(result.duplicate!)),
+          "→ 同一個人有兩筆以上的紀錄。請到 Notion 確認要保留哪一筆，把另一筆封存，避免資格和付款記在不同紀錄上。",
+        ]
+      : []),
+    ...personal.flatMap(({ issue, todo, settled: done }) => [
       "",
-      `【${issue.title}】${members.length} 人`,
-      escapeHtml(members.join("、")),
+      `【${issue.title}】${todo.length + done.length} 人`,
+      ...(todo.length
+        ? [`${issue.onlyBeforeJoining ? "尚未入群，需要處理：" : ""}${names(todo, PERSONAL_NAME_LIMIT)}`]
+        : []),
+      ...(done.length
+        ? [`已在群內，可以不處理：${names(done, SETTLED_NAME_LIMIT)}`]
+        : []),
       `→ ${escapeHtml(issue.fix)}`,
     ]),
-    ...systemic.flatMap(({ issue, members }) => [
+    ...systemic.flatMap(({ issue, todo }) => [
       "",
-      `🔧【${issue.title}】${members.length} 人`,
+      `🔧【${issue.title}】${todo.length} 人`,
       // One root cause: a long name list would only bury the real action.
-      escapeHtml(
-        members.slice(0, SYSTEMIC_NAME_LIMIT).join("、") +
-          (members.length > SYSTEMIC_NAME_LIMIT
-            ? ` 等 ${members.length} 人`
-            : ""),
-      ),
+      names(todo, SYSTEMIC_NAME_LIMIT),
+      `→ ${escapeHtml(issue.fix)}`,
+    ]),
+    ...transient.flatMap(({ issue, todo }) => [
+      "",
+      `⏱【${issue.title}】${todo.length} 人：${names(todo, SYSTEMIC_NAME_LIMIT)}`,
       `→ ${escapeHtml(issue.fix)}`,
     ]),
     ...(unverified.length
       ? [
           "",
-          `📋 有 ${unverified.length} 人填表超過 ${UNVERIFIED_AFTER_DAYS} 天還沒到機器人驗證（不算錯誤）：${escapeHtml(
-            unverified
-              .slice(0, UNVERIFIED_NAME_LIMIT)
-              .map((result) => `${result.label || result.pageId}（${result.unverifiedDays} 天）`)
-              .join("、") +
-              (unverified.length > UNVERIFIED_NAME_LIMIT
-                ? ` 等 ${unverified.length} 人`
-                : ""),
+          `📋 有 ${unverified.length} 人填表超過 ${UNVERIFIED_AFTER_DAYS} 天還沒到機器人驗證（不算錯誤）：${names(
+            unverified.map((result) => `${result.label || result.pageId}（${result.unverifiedDays} 天）`),
+            UNVERIFIED_NAME_LIMIT,
           )}`,
           "→ 到後台首頁「已報名未驗證」查看聯絡方式，提醒他們到機器人按 /start。",
         ]
@@ -159,3 +209,5 @@ export function formatDailyReport(results: ReportResult[], now: Date) {
 
 const SYSTEMIC_NAME_LIMIT = 5;
 const UNVERIFIED_NAME_LIMIT = 10;
+const PERSONAL_NAME_LIMIT = 30;
+const SETTLED_NAME_LIMIT = 5;
