@@ -114,11 +114,68 @@ type NotionPage = {
 
 let client: Client | null = null;
 
-function notion() {
+const NOTION_TIMEOUT_MS = 20_000;
+const NOTION_TIMEOUT_RETRIES = 2;
+
+function isNotionTimeout(error: unknown) {
+  return (
+    (error as { code?: string } | null)?.code ===
+      "notionhq_client_request_timeout" ||
+    (error instanceof Error && /timed out/i.test(error.message))
+  );
+}
+
+/**
+ * The SDK retries rate limits and server errors but not its own request
+ * timeout, so one slow response failed a member's whole daily check. Every
+ * call used here is safe to repeat: reads, and updates that set fixed values.
+ */
+function retryTimeouts<Args extends unknown[], Result>(
+  call: (...args: Args) => Promise<Result>,
+) {
+  return async (...args: Args): Promise<Result> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await call(...args);
+      } catch (error) {
+        if (attempt >= NOTION_TIMEOUT_RETRIES || !isNotionTimeout(error))
+          throw error;
+      }
+    }
+  };
+}
+
+function rawClient() {
   if (!client) {
-    client = new Client({ auth: getRuntimeConfig().notionApiKey });
+    client = new Client({
+      auth: getRuntimeConfig().notionApiKey,
+      timeoutMs: NOTION_TIMEOUT_MS,
+    });
   }
   return client;
+}
+
+/** The Notion calls this module uses, each retried on a request timeout. */
+function notion() {
+  const raw = rawClient();
+  return {
+    pages: {
+      retrieve: retryTimeouts(
+        (args: Parameters<Client["pages"]["retrieve"]>[0]) =>
+          raw.pages.retrieve(args),
+      ),
+      update: retryTimeouts(
+        (args: Parameters<Client["pages"]["update"]>[0]) =>
+          raw.pages.update(args),
+      ),
+    },
+    dataSources: {
+      query: retryTimeouts(
+        (args: Parameters<Client["dataSources"]["query"]>[0]) =>
+          raw.dataSources.query(args),
+      ),
+    },
+  };
 }
 
 function richText(value: string | null | undefined) {

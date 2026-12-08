@@ -22,6 +22,7 @@ import { sendMessage } from "@/lib/telegram";
 import { renewalKeyboard, rejoinKeyboard } from "@/lib/bot/keyboards";
 import { daysUntil, formatDateTime } from "@/lib/dates";
 import { unverifiedApplicants } from "@/lib/unverified-applicants";
+import { duplicateApplicants } from "@/lib/duplicate-applicants";
 
 type Guard = () => Promise<void>;
 type Delivery = {
@@ -51,6 +52,10 @@ export type DailyResult = {
   exchange?: string;
   /** Days since an application that never reached the bot (see unverifiedApplicants). */
   unverifiedDays?: number;
+  /** Already in the Telegram group: an open review does not affect current access. */
+  joined?: boolean;
+  /** "同 Email：@a、@b" when this record looks like a repeated application. */
+  duplicate?: string;
   action: string;
   detail?: string;
 };
@@ -457,6 +462,22 @@ export async function runDailyV2(now = new Date(), override?: JobDependencies) {
           error instanceof Error ? error.message : "Membership check failed",
       });
     }
+  }
+  const byPage = new Map(members.map((member) => [member.pageId, member]));
+  for (const result of results)
+    result.joined = Boolean(byPage.get(result.pageId)?.groupJoinedAt);
+  for (const group of duplicateApplicants(members)) {
+    const first = results.find((item) => item.pageId === group.members[0].pageId);
+    const note = `同 ${group.kind}：${group.members.map(memberLabel).join("、")}`;
+    if (first)
+      first.duplicate = first.duplicate ? `${first.duplicate}；${note}` : note;
+    else
+      results.push({
+        pageId: group.members[0].pageId,
+        label: memberLabel(group.members[0]),
+        action: "duplicate_applicant",
+        duplicate: note,
+      });
   }
   for (const { member, days } of unverifiedApplicants(members, now)) {
     const result = results.find((item) => item.pageId === member.pageId);

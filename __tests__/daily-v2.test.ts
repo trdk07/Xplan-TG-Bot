@@ -539,6 +539,7 @@ it("reports retained-volume API failures to the existing operator alert path", a
       pageId: "p",
       label: "p",
       exchange: expect.any(String),
+      joined: expect.any(Boolean),
       action: "error",
       detail: expect.stringContaining("upstream_unavailable"),
     },
