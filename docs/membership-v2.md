@@ -39,7 +39,7 @@ Paid At是人工付款核准時間；Review Due At只作付費截止。Subscript
 - MEXC_API_ACCESS_KEY / MEXC_API_SECRET_KEY（沿用現有名稱）。
 - OKX_API_KEY / OKX_API_SECRET_KEY / OKX_API_PASSPHRASE。
 - BITGET_API_KEY / BITGET_API_SECRET_KEY / BITGET_API_PASSPHRASE。
-- DISCORD_INVITE_URL：有效的Discord伺服器邀請連結。
+- Discord伺服器邀請連結寫在 `lib/bot/v2-messages.ts`（永久連結）；需要臨時更換時設定 `DISCORD_INVITE_URL_OVERRIDE`。舊的 `DISCORD_INVITE_URL` 已不再讀取。
 - 每家`MEXC|OKX|BITGET_ADMISSION_ENABLED=true`才開啟該家入群查核。
 - 每家`*_VOLUME_ENABLED=true`且`*_VOLUME_UNIT_VERIFIED=true`、`*_VOLUME_COVERAGE_VERIFIED=true`、`*_VOLUME_WINDOW_VERIFIED=true`才允許交易量更新；全部預設關閉。
 

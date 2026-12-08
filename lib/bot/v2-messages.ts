@@ -192,9 +192,18 @@ export const ADMISSION_NOT_MET_MESSAGE = [
   "完成後回到這裡按 /start 重新驗證。若確定已符合條件仍無法通過，請聯絡小夏。",
 ].join("\n");
 
+/**
+ * Permanent server invite (never expires, unlimited uses). It lives in code
+ * because the DISCORD_INVITE_URL secret held an invite that expired; that
+ * secret is no longer read. Set DISCORD_INVITE_URL_OVERRIDE to replace it
+ * without a deploy.
+ */
+export const DISCORD_INVITE_URL = "https://discord.gg/K4NZGDEWwY";
+
 function discordLink() {
-  const url = process.env.DISCORD_INVITE_URL;
-  return url ? escapeHtml(url) : "Discord 邀請連結尚未設定，請聯絡助理索取。";
+  return escapeHtml(
+    process.env.DISCORD_INVITE_URL_OVERRIDE || DISCORD_INVITE_URL,
+  );
 }
 
 /** Discord onboarding guide; reminds the member of the identity fields the DC form asks for. */

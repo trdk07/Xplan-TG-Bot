@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("MEMBERSHIP_POLICY_V2_ENABLED", "true");
   mocks.invite.mockResolvedValue({ invite_link: "https://t.me/new" });
-  process.env.DISCORD_INVITE_URL = "https://discord.gg/example";
+  process.env.DISCORD_INVITE_URL_OVERRIDE = "https://discord.gg/example";
 });
 it("creates a short-lived invite without changing membership tier", async () => {
   await createV2Invite(member, 123, now);
@@ -336,6 +336,15 @@ it("shows the rules instead of a stale invite link once the member may no longer
   mocks.send.mockClear();
   await handleV2Start({ ...stale, ...paidFacts }, { chat: { id: 123 } } as any, now);
   expect(mocks.send.mock.calls[0][1]).toContain("https://t.me/old");
+});
+
+it("uses the permanent Discord invite and ignores the retired secret", () => {
+  delete process.env.DISCORD_INVITE_URL_OVERRIDE;
+  process.env.DISCORD_INVITE_URL = "https://discord.gg/expired";
+  const text = discordGuideMessage(member, "intro");
+  expect(text).toContain("https://discord.gg/K4NZGDEWwY");
+  expect(text).not.toContain("expired");
+  delete process.env.DISCORD_INVITE_URL;
 });
 
 afterEach(() => vi.unstubAllEnvs());
